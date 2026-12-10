@@ -50,3 +50,38 @@ html, body {
   background: #7cc576; color: white; box-shadow: 0 5px 0 #4f9a4a; cursor: pointer; font-family: inherit;
 }
 #play:active { transform: translateY(3px); box-shadow: 0 2px 0 #4f9a4a; }
+
+#xpbar {
+  position: fixed; top: calc(max(10px, env(safe-area-inset-top)) + 42px); left: 50%; transform: translateX(-50%);
+  width: min(260px, 70vw); height: 14px; border-radius: 999px; background: rgba(255, 252, 240, .7);
+  overflow: hidden; pointer-events: none; box-shadow: 0 2px 0 rgba(120, 90, 60, .2);
+}
+#xpfill { height: 100%; width: 0; background: linear-gradient(90deg, #ff9fb2, #ff6f91); transition: width .15s; }
+#lvl { position: absolute; inset: 0; text-align: center; font-size: 10px; font-weight: 900; color: #6b4a3a; line-height: 14px; }
+
+#banner {
+  position: fixed; top: 22%; left: 50%; transform: translateX(-50%); pointer-events: none;
+  background: rgba(255, 250, 240, .95); color: #5b4636; font-weight: 900; font-size: 20px;
+  padding: 10px 20px; border-radius: 20px; box-shadow: 0 4px 0 #e7c9a0; white-space: nowrap;
+  animation: pop .35s ease-out;
+}
+@keyframes pop { from { transform: translateX(-50%) scale(.6); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+
+#upgrades {
+  position: fixed; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex; gap: 8px; justify-content: center; padding: 0 16px;
+}
+#upgrades .title { position: absolute; top: -30px; left: 0; right: 0; text-align: center; font-weight: 900; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.25); }
+#upgrades button {
+  flex: 1; max-width: 120px; border: 0; border-radius: 18px; padding: 12px 6px; background: #fffaf0; color: #5b4636;
+  font-family: inherit; font-weight: 800; font-size: 12px; box-shadow: 0 5px 0 #e7c9a0; cursor: pointer;
+  animation: pop2 .3s ease-out;
+}
+#upgrades button b { display: block; font-size: 28px; margin-bottom: 4px; }
+@keyframes pop2 { from { transform: translateY(30px); opacity: 0; } }
+
+#over { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(60, 40, 30, .25); }
+#restart {
+  width: 100%; border: 0; border-radius: 18px; padding: 14px; font-size: 20px; font-weight: 900;
+  background: #f4a259; color: white; box-shadow: 0 5px 0 #c97a35; cursor: pointer; font-family: inherit;
+}

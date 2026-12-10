@@ -7,7 +7,10 @@
   <title>Picnic Defenders</title>
   <link rel="stylesheet" href="style.css" />
   <script type="importmap">
-    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    } }
   </script>
 </head>
 <body>
@@ -17,6 +20,17 @@
     <div class="pill" id="hud-picnic">🧺 12/12</div>
     <div class="pill" id="hud-wave">Wave 1</div>
     <div class="pill" id="hud-online">👥 1</div>
+  </div>
+
+  <div id="xpbar" class="hidden"><div id="xpfill"></div><span id="lvl">Lv 1</span></div>
+  <div id="banner" class="hidden"></div>
+  <div id="upgrades" class="hidden"></div>
+  <div id="over" class="hidden">
+    <div class="card">
+      <h1>Oh no! 🦝</h1>
+      <p class="sub" id="over-text">The raccoons took the whole picnic.</p>
+      <button id="restart">Try again</button>
+    </div>
   </div>
 
   <div id="joystick" class="hidden"><div id="stick"></div></div>

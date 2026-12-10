@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { makeAnimal, makeRaccoon, animateWalk } from './models.js';
-import { buildWorld, colliders, ISLAND_R, makeTreat, treatSlots } from './world.js';
+import { makeAnimal, animateWalk } from './models.js';
+import { buildWorld, colliders, ISLAND_R } from './world.js';
 import { input, initInput } from './input.js';
+import { createGame } from './game.js';
+import { initFx, updateFx, initAudio } from './fx.js';
 
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -12,33 +14,61 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#bfe6ff');
-scene.fog = new THREE.Fog('#bfe6ff', 28, 60);
+scene.fog = new THREE.Fog('#bfe6ff', 30, 65);
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
 const CAM_OFFSET = new THREE.Vector3(0, 15, 10);
 const CAM_PORTRAIT = new THREE.Vector3(0, 19, 13);
 
-scene.add(new THREE.HemisphereLight('#fffaf0', '#7fb069', 1.6));
+const hemi = new THREE.HemisphereLight('#fffaf0', '#7fb069', 1.6);
 const sun = new THREE.DirectionalLight('#fff1d6', 1.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 60 });
 sun.shadow.bias = -0.0005;
-scene.add(sun, sun.target);
+scene.add(hemi, sun, sun.target);
 
 buildWorld(scene);
+initFx(scene);
 
-// ---- treats on the picnic blanket ----
-const treats = treatSlots().map((s) => {
-  const mesh = makeTreat(s.type);
-  mesh.position.set(s.x, 0.09, s.z);
-  scene.add(mesh);
-  return { ...s, mesh, carrier: null };
-});
+// ---------- UI glue ----------
+const $ = (id) => document.getElementById(id);
+let bannerTimer = 0;
+const ui = {
+  banner(text, ms = 2000) {
+    const b = $('banner');
+    b.textContent = text;
+    b.classList.remove('hidden');
+    b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => b.classList.add('hidden'), ms);
+  },
+  toast(text) { ui.banner(text, 1100); },
+  upgradesOpen: () => !$('upgrades').classList.contains('hidden'),
+  showUpgrades(pool, pick) {
+    const el = $('upgrades');
+    el.innerHTML = '<div class="title">Level up! Pick one ✨</div>';
+    for (const u of pool) {
+      const b = document.createElement('button');
+      b.innerHTML = `<b>${u.icon}</b>${u.name}`;
+      b.addEventListener('pointerdown', (e) => { e.stopPropagation(); pick(u); });
+      el.appendChild(b);
+    }
+    el.classList.remove('hidden');
+  },
+  hideUpgrades() { $('upgrades').classList.add('hidden'); },
+  gameOver(wave, kills) {
+    $('over-text').textContent = `The raccoons took the whole picnic! You held out until wave ${wave} and bonked ${kills} raccoons.`;
+    $('over').classList.remove('hidden');
+  },
+};
 
-// ---- player ----
+const game = createGame(scene, ui);
+window.game = game; // handy for debugging and for the net layer
+
+// ---------- player ----------
 let player = null;
-const me = { x: 0, z: 5, speed: 6, face: 0, moving: 0 };
+const me = { x: 0, z: 5, face: Math.PI, moving: 0 };
 
 function spawnPlayer(kind) {
   if (player) scene.remove(player.root);
@@ -46,66 +76,14 @@ function spawnPlayer(kind) {
   scene.add(player.root);
 }
 
-// ---- demo raccoons: run from the forest, grab a treat, run back ----
-const raccoons = [];
-const VARIANT_SPEED = { cub: 3.2, quick: 4.6, chubby: 2.2, boss: 1.6 };
-function spawnRaccoon(variant) {
-  const a = (Math.floor(Math.random() * 4) / 4) * Math.PI * 2 + Math.PI / 4 + (Math.random() - 0.5) * 0.3;
-  const r = makeRaccoon(variant);
-  const x = Math.cos(a) * (ISLAND_R + 1), z = Math.sin(a) * (ISLAND_R + 1);
-  r.root.position.set(x, 0, z);
-  scene.add(r.root);
-  raccoons.push({ a: r, x, z, home: { x, z }, state: 'in', treat: null, speed: VARIANT_SPEED[variant] });
-}
-
-function updateRaccoons(dt, t) {
-  for (const rc of raccoons) {
-    let tx, tz;
-    if (rc.state === 'in') {
-      if (!rc.treat || rc.treat.carrier) rc.treat = treats.find((tr) => !tr.carrier) || null;
-      if (!rc.treat) { rc.state = 'out'; continue; }
-      tx = rc.treat.x; tz = rc.treat.z;
-      if (Math.hypot(tx - rc.x, tz - rc.z) < 0.4) { rc.treat.carrier = rc; rc.state = 'out'; }
-    } else {
-      tx = rc.home.x; tz = rc.home.z;
-      if (Math.hypot(tx - rc.x, tz - rc.z) < 0.5) {
-        // demo loop: drop the treat back and try again
-        if (rc.treat) { rc.treat.carrier = null; rc.treat.mesh.position.set(rc.treat.x, 0.09, rc.treat.z); }
-        rc.treat = null; rc.state = 'in';
-      }
-    }
-    const dx = tx - rc.x, dz = tz - rc.z, d = Math.hypot(dx, dz) || 1;
-    rc.x += (dx / d) * rc.speed * dt;
-    rc.z += (dz / d) * rc.speed * dt;
-    rc.a.root.position.set(rc.x, 0, rc.z);
-    rc.a.root.rotation.y = Math.atan2(dx, dz);
-    animateWalk(rc.a, t * (rc.speed / 3) + rc.home.x, 1);
-    if (rc.treat && rc.treat.carrier === rc) {
-      const s = rc.a.root.scale.x;
-      rc.treat.mesh.position.set(rc.x, 2.6 * s + Math.abs(Math.sin(t * 11)) * 0.12, rc.z);
-    }
-  }
-}
-
-// ---- loop ----
-function resize() {
-  const w = innerWidth, h = innerHeight;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.fov = w < h ? 46 : 40;
-  camera.updateProjectionMatrix();
-}
-addEventListener('resize', resize);
-resize();
-
 function movePlayer(dt) {
   const mag = Math.min(1, Math.hypot(input.x, input.z));
   me.moving += ((mag > 0.05 ? 1 : 0) - me.moving) * Math.min(1, dt * 10);
   if (mag > 0.05) {
-    me.x += input.x * me.speed * dt;
-    me.z += input.z * me.speed * dt;
-    const target = Math.atan2(input.x, input.z);
-    let diff = target - me.face;
+    const sp = game.stats.speed;
+    me.x += input.x * sp * dt;
+    me.z += input.z * sp * dt;
+    let diff = Math.atan2(input.x, input.z) - me.face;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     me.face += diff * Math.min(1, dt * 14);
   }
@@ -117,8 +95,36 @@ function movePlayer(dt) {
   if (d > ISLAND_R - 0.5) { me.x *= (ISLAND_R - 0.5) / d; me.z *= (ISLAND_R - 0.5) / d; }
 }
 
+// ---------- HUD ----------
+let hudT = 0;
+function updateHud(dt) {
+  hudT -= dt;
+  if (hudT > 0) return;
+  hudT = 0.15;
+  $('hud-picnic').textContent = `🧺 ${game.treatsLeft()}/12`;
+  $('hud-wave').textContent = game.phase === 'break' && game.wave > 0
+    ? `Next wave in ${Math.max(0, Math.ceil(game.phaseEnd - game.time))}`
+    : `Wave ${Math.max(1, game.wave)}`;
+  $('hud-online').textContent = `👥 ${game.players()}`;
+  $('xpfill').style.width = `${(game.xp / game.need) * 100}%`;
+  $('lvl').textContent = `Lv ${game.level} · 🦝 ${game.kills}`;
+}
+
+// ---------- loop ----------
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.fov = w < h ? 46 : 40;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
 const clock = new THREE.Clock();
 const camTarget = new THREE.Vector3(0, 0, 4);
+const tmp = new THREE.Vector3();
+const DAY = new THREE.Color('#fff1d6'), DUSK = new THREE.Color('#ffc490');
 function frame() {
   const dt = Math.min(0.05, clock.getDelta());
   const t = clock.elapsedTime;
@@ -128,12 +134,18 @@ function frame() {
     player.root.position.set(me.x, 0, me.z);
     player.root.rotation.y = me.face;
     animateWalk(player, t, me.moving);
-    camTarget.lerp(new THREE.Vector3(me.x, 0, me.z), Math.min(1, dt * 6));
+    camTarget.lerp(tmp.set(me.x, 0, me.z), Math.min(1, dt * 6));
   } else {
-    // title screen: slow orbit
     camTarget.set(Math.sin(t * 0.15) * 4, 0, Math.cos(t * 0.15) * 4);
   }
-  updateRaccoons(dt, t);
+  game.update(dt, me);
+  updateFx(dt);
+  if (player) updateHud(dt);
+
+  // warm sunset tint during waves, bright day during breaks
+  const dusk = game.phase === 'wave' ? 1 : 0;
+  hemi.intensity += ((1.6 - dusk * 0.35) - hemi.intensity) * dt * 2;
+  sun.color.lerp(dusk ? DUSK : DAY, Math.min(1, dt * 2));
 
   const portrait = innerWidth < innerHeight;
   camera.position.copy(camTarget).add(portrait ? CAM_PORTRAIT : CAM_OFFSET);
@@ -145,7 +157,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
-// ---- start screen ----
+// ---------- start / restart ----------
 let kind = 'cat';
 document.querySelectorAll('#pick button').forEach((b) => {
   b.addEventListener('click', () => {
@@ -154,12 +166,19 @@ document.querySelectorAll('#pick button').forEach((b) => {
     kind = b.dataset.kind;
   });
 });
-document.getElementById('play').addEventListener('click', () => {
-  document.getElementById('start').classList.add('hidden');
-  document.getElementById('hud').classList.remove('hidden');
+$('play').addEventListener('click', () => {
+  initAudio();
+  $('start').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  $('xpbar').classList.remove('hidden');
   spawnPlayer(kind);
+  game.start(kind);
+});
+$('restart').addEventListener('click', () => {
+  $('over').classList.add('hidden');
+  me.x = 0; me.z = 5;
+  game.reset();
 });
 
 initInput(canvas);
-['cub', 'cub', 'quick', 'chubby', 'cub', 'boss'].forEach((v, i) => setTimeout(() => spawnRaccoon(v), i * 900));
 requestAnimationFrame(frame);

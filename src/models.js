@@ -154,3 +154,46 @@ export function animateWalk(a, t, moving) {
   a.feet[1].position.z = 0.08 - Math.sin(t * 11) * 0.18 * k;
   a.head.rotation.x = Math.sin(t * 2.2) * 0.04;
 }
+
+// ---- Baking: merge a model into ONE mesh with vertex colors (cheap to draw in crowds) ----
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+export const bakedMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+export const flashMat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#ffe8f0', emissiveIntensity: 0.7, flatShading: true });
+const shadowGeo = new THREE.CircleGeometry(0.55, 10).rotateX(-Math.PI / 2);
+const shadowMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.18, depthWrite: false });
+
+function bake(group) {
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const geos = [];
+  group.traverse((m) => {
+    if (!m.isMesh || m.material.transparent) return;
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+    const c = m.material.color, n = g.attributes.position.count, arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k);
+    geos.push(g);
+  });
+  return mergeGeometries(geos);
+}
+
+const bakeCache = {};
+const RACCOON_SCALE = { cub: 0.8, quick: 0.7, chubby: 1.05, boss: 2.1 };
+export function makeRaccoonBaked(variant) {
+  if (!bakeCache[variant]) {
+    const a = makeRaccoon(variant);
+    a.root.scale.setScalar(1);
+    bakeCache[variant] = bake(a.root);
+  }
+  const root = new THREE.Group();
+  const mesh = new THREE.Mesh(bakeCache[variant], bakedMat);
+  mesh.castShadow = true;
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  shadow.position.y = 0.02;
+  root.add(mesh, shadow);
+  root.scale.setScalar(RACCOON_SCALE[variant]);
+  return { root, mesh };
+}
