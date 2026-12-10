@@ -56,7 +56,7 @@ export function makeAnimal(kind) {
   if (kind !== 'frog') head.add(part('ball1', p.light, [0, -0.14, 0.42], [0.3, 0.2, 0.18]));
   // eyes
   const eyeY = kind === 'frog' ? 0.42 : 0.06;
-  const eyeZ = kind === 'frog' ? 0.18 : 0.5;
+  const eyeZ = kind === 'frog' ? 0.3 : 0.5;
   if (kind === 'frog') {
     head.add(part('ball1', '#ffffff', [-0.32, 0.38, 0.12], [0.2, 0.2, 0.2]));
     head.add(part('ball1', '#ffffff', [0.32, 0.38, 0.12], [0.2, 0.2, 0.2]));

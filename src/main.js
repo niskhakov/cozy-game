@@ -15,7 +15,8 @@ scene.background = new THREE.Color('#bfe6ff');
 scene.fog = new THREE.Fog('#bfe6ff', 28, 60);
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
-const CAM_OFFSET = new THREE.Vector3(0, 13, 11);
+const CAM_OFFSET = new THREE.Vector3(0, 15, 10);
+const CAM_PORTRAIT = new THREE.Vector3(0, 19, 13);
 
 scene.add(new THREE.HemisphereLight('#fffaf0', '#7fb069', 1.6));
 const sun = new THREE.DirectionalLight('#fff1d6', 1.6);
@@ -91,7 +92,7 @@ function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  camera.fov = w < h ? 50 : 40;
+  camera.fov = w < h ? 46 : 40;
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
@@ -134,8 +135,9 @@ function frame() {
   }
   updateRaccoons(dt, t);
 
-  camera.position.copy(camTarget).add(CAM_OFFSET);
-  camera.lookAt(camTarget.x, 0.8, camTarget.z);
+  const portrait = innerWidth < innerHeight;
+  camera.position.copy(camTarget).add(portrait ? CAM_PORTRAIT : CAM_OFFSET);
+  camera.lookAt(camTarget.x, 0.8, camTarget.z - (portrait ? 1.5 : 0));
   sun.position.set(camTarget.x + 8, 18, camTarget.z + 6);
   sun.target.position.copy(camTarget);
 
