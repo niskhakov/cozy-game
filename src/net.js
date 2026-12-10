@@ -1,0 +1,273 @@
+// Picnic Defenders — networking over Supabase Realtime (no game server).
+//
+// Model: the LEADER (prefer the projector laptop opened with /?screen) runs the
+// whole simulation (raccoons, treats, damage, waves) and broadcasts snapshots.
+// Phones only send their own position/animal/upgrades and render snapshots.
+//
+// Channels (per room, ?room=xyz, default "main"):
+//   picnic:<room>     everyone subscribes: Presence + leader's 'snap' + 'evt'
+//   picnic-in:<room>  only the leader subscribes; phones send 'in' via REST
+//                     without subscribing, so inputs are NOT fanned out to all.
+// Message budget ≈ players*inputHz + players*snapHz per second.
+//
+// If SUPABASE_URL is not configured, everything works in offline solo mode:
+// isLeader() === true and nothing is sent.
+//
+// Usage (main.js):
+//   import * as net from './net.js';
+//   await net.connect({ screen: location.search.includes('screen'), animal, nickname });
+//   net.onLeaderChange((leader, lastSnap) => { ... take over from lastSnap ... });
+//   net.onPlayers((players) => { ... });            // presence list
+//   // every frame:
+//   if (net.isLeader()) { simulate(); net.sendSnapshot(state); }   // throttled inside
+//   else net.sendInput({ x, z, upgrades });                        // throttled inside
+//   net.onSnapshot((snap, ageMs) => { ... });        // non-leaders
+//   net.onInputs((id, input) => { ... });            // leader: other players' inputs
+//   // game over (leader only):  await net.saveRun({ wave, treatsLeft, durationS, defenders })
+
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+
+// Public by design (RLS protects the DB). Override with window.PICNIC_SUPABASE = { url, key }.
+const CONFIG = Object.assign({
+  url: 'https://YOUR-PROJECT.supabase.co',
+  key: 'YOUR-ANON-KEY',
+}, globalThis.PICNIC_SUPABASE || {});
+
+const ONLINE = !CONFIG.url.includes('YOUR-PROJECT');
+export const ROOM = (new URLSearchParams(location.search).get('room') || 'main').slice(0, 32);
+
+const INPUT_HZ = 4;
+const snapHz = (n) => (n <= 8 ? 5 : n <= 16 ? 4 : n <= 30 ? 3 : 2);
+
+export const myId = (globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)).slice(0, 12);
+
+let sb = null;
+let stateCh = null;
+let inputCh = null;
+let me = null;               // my presence payload
+let leaderId = myId;
+let players = [];            // [{ id, screen, animal, nickname, joinedAt }]
+let lastSnap = null;
+let lastSnapAt = 0;
+
+let pendingInput = null, inputDirty = false;
+let pendingSnap = null;
+let snapTimer = null, inputTimer = null;
+
+const cbs = { snap: [], inputs: [], players: [], leader: [], event: [] };
+const emit = (k, ...a) => cbs[k].forEach((f) => { try { f(...a); } catch (e) { console.error(e); } });
+
+// ---------- public API ----------
+export const isOnline = () => ONLINE;
+export const isLeader = () => leaderId === myId;
+export const getLeaderId = () => leaderId;
+export const getPlayers = () => players;
+/** players who actually play (excludes the projector screen) — use for wave scaling */
+export const playerCount = () => Math.max(1, players.filter((p) => !p.screen).length);
+export const getLastSnapshot = () => lastSnap;
+
+export const onSnapshot = (cb) => cbs.snap.push(cb);        // (snap, ageMs)
+export const onInputs = (cb) => cbs.inputs.push(cb);        // (playerId, input) — leader only
+export const onPlayers = (cb) => cbs.players.push(cb);      // (players[])
+export const onLeaderChange = (cb) => cbs.leader.push(cb);  // (amLeader, lastSnap)
+export const onEvent = (cb) => cbs.event.push(cb);          // (type, payload, fromId)
+
+export async function connect({ screen = false, animal = 'cat', nickname = '' } = {}) {
+  me = {
+    id: myId,
+    screen: !!screen,
+    animal,
+    nickname: String(nickname || '').slice(0, 16) || animal,
+    joinedAt: Date.now(),
+  };
+  players = [me];
+  if (!ONLINE) {
+    console.info('[net] offline solo mode (set Supabase url/key in src/net.js)');
+    emit('players', players);
+    return { online: false, leader: true };
+  }
+
+  sb = createClient(CONFIG.url, CONFIG.key, {
+    realtime: { params: { eventsPerSecond: 20 } },
+  });
+
+  stateCh = sb.channel(`picnic:${ROOM}`, {
+    config: { presence: { key: myId }, broadcast: { self: false, ack: false } },
+  });
+  stateCh
+    .on('presence', { event: 'sync' }, onPresenceSync)
+    .on('broadcast', { event: 'snap' }, ({ payload }) => {
+      if (isLeader() || !payload) return;
+      lastSnap = payload.s;
+      lastSnapAt = performance.now();
+      emit('snap', payload.s, Math.max(0, Date.now() - payload.t));
+    })
+    .on('broadcast', { event: 'evt' }, ({ payload }) => {
+      emit('event', payload.type, payload.data, payload.from);
+    });
+
+  // input channel object is used by everybody for sending; only the leader subscribes
+  inputCh = sb.channel(`picnic-in:${ROOM}`, { config: { broadcast: { self: false, ack: false } } });
+  inputCh.on('broadcast', { event: 'in' }, ({ payload }) => {
+    if (isLeader() && payload?.id) emit('inputs', payload.id, payload.d);
+  });
+
+  await new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    stateCh.subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        await stateCh.track(me);
+        finish();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.warn('[net] channel', status);
+        finish();
+      }
+    });
+    setTimeout(finish, 5000);
+  });
+
+  startTimers();
+  return { online: true, leader: isLeader() };
+}
+
+/** Phone → leader. Call every frame; actually sent at INPUT_HZ. Keep it small: {x,z,upgrades?,...} */
+export function sendInput(input) {
+  pendingInput = input;
+  inputDirty = true;
+  if (isLeader()) emit('inputs', myId, input); // leader-phone feeds itself locally
+}
+
+/** Leader → everyone. Call every frame; actually sent at snapHz(players). Round numbers to keep it small. */
+export function sendSnapshot(state) {
+  pendingSnap = state;
+  lastSnap = state;
+}
+
+/** One-off broadcast to everyone (e.g. 'boss', 'gameover', emotes). Counts toward message budget. */
+export function sendEvent(type, data) {
+  if (!ONLINE || !stateCh) return;
+  stateCh.send({ type: 'broadcast', event: 'evt', payload: { type, data, from: myId } });
+}
+
+/** Update my presence fields (e.g. animal or nickname changed). */
+export async function updateMe(patch) {
+  Object.assign(me, patch);
+  if (ONLINE && stateCh) await stateCh.track(me);
+}
+
+/** Round to 2 decimals — handy for snapshot coordinates. */
+export const q = (v) => Math.round(v * 100) / 100;
+
+// ---------- Postgres ----------
+/**
+ * Leader calls once on game over.
+ * defenders: [{ nickname, animal, bops, treatsReturned }]
+ */
+export async function saveRun({ wave, treatsLeft = 0, durationS = 0, maxPlayers, defenders = [] }) {
+  if (!ONLINE) return null;
+  const { data, error } = await sb.from('runs').insert({
+    room: ROOM,
+    wave_reached: clamp(wave | 0, 1, 500),
+    max_players: clamp((maxPlayers ?? playerCount()) | 0, 1, 200),
+    treats_left: clamp(treatsLeft | 0, 0, 12),
+    duration_s: clamp(durationS | 0, 0, 86400),
+  }).select('id').single();
+  if (error) { console.warn('[net] saveRun', error); return null; }
+  const rows = defenders
+    .filter((d) => d && d.nickname)
+    .map((d) => ({
+      run_id: data.id,
+      nickname: String(d.nickname).slice(0, 16),
+      animal: ['cat', 'dog', 'frog', 'bunny'].includes(d.animal) ? d.animal : 'cat',
+      bops: clamp(d.bops | 0, 0, 100000),
+      treats_returned: clamp(d.treatsReturned | 0, 0, 10000),
+    }));
+  if (rows.length) {
+    const { error: e2 } = await sb.from('defenders').insert(rows);
+    if (e2) console.warn('[net] saveRun defenders', e2);
+  }
+  return data.id;
+}
+
+/** Best runs: [{ wave_reached, max_players, treats_left, duration_s, created_at }] */
+export async function topRuns(limit = 5) {
+  if (!ONLINE) return [];
+  const { data, error } = await sb.from('runs')
+    .select('wave_reached,max_players,treats_left,duration_s,created_at')
+    .order('wave_reached', { ascending: false })
+    .order('max_players', { ascending: false })
+    .limit(limit);
+  if (error) { console.warn('[net] topRuns', error); return []; }
+  return data;
+}
+
+/** All-time best defenders: [{ nickname, bops, treats_returned, runs }] */
+export async function topDefenders(limit = 5) {
+  if (!ONLINE) return [];
+  const { data, error } = await sb.from('top_defenders').select('*').limit(limit);
+  if (error) { console.warn('[net] topDefenders', error); return []; }
+  return data;
+}
+
+// ---------- internals ----------
+function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+
+function onPresenceSync() {
+  const state = stateCh.presenceState();
+  const list = [];
+  for (const key of Object.keys(state)) {
+    const p = state[key][0];
+    if (p && p.id) list.push({ id: p.id, screen: !!p.screen, animal: p.animal, nickname: p.nickname, joinedAt: p.joinedAt || 0 });
+  }
+  if (!list.find((p) => p.id === myId)) list.push(me);
+  players = list;
+  electLeader();
+  emit('players', players);
+}
+
+// Leader = a screen if any, else earliest joiner; ties broken by id. Same result on every client.
+function electLeader() {
+  const sorted = [...players].sort((a, b) =>
+    (b.screen - a.screen) || (a.joinedAt - b.joinedAt) || (a.id < b.id ? -1 : 1));
+  const next = sorted[0]?.id || myId;
+  if (next === leaderId) return;
+  const was = isLeader();
+  leaderId = next;
+  const now = isLeader();
+  if (now && !was) {
+    inputCh.subscribe();
+    console.info('[net] I am the leader now');
+  } else if (!now && was) {
+    sb.removeChannel(inputCh);
+    inputCh = sb.channel(`picnic-in:${ROOM}`, { config: { broadcast: { self: false, ack: false } } });
+    inputCh.on('broadcast', { event: 'in' }, ({ payload }) => {
+      if (isLeader() && payload?.id) emit('inputs', payload.id, payload.d);
+    });
+  }
+  if (now !== was) emit('leader', now, lastSnap);
+}
+
+function startTimers() {
+  clearInterval(inputTimer);
+  inputTimer = setInterval(() => {
+    if (!inputDirty || !pendingInput || isLeader()) return;
+    inputDirty = false;
+    // inputCh is not subscribed on non-leaders → supabase-js sends via REST (no fan-out)
+    inputCh.send({ type: 'broadcast', event: 'in', payload: { id: myId, d: pendingInput } });
+  }, 1000 / INPUT_HZ);
+
+  const tickSnap = () => {
+    if (isLeader() && pendingSnap) {
+      stateCh.send({ type: 'broadcast', event: 'snap', payload: { t: Date.now(), s: pendingSnap } });
+      pendingSnap = null;
+    }
+    snapTimer = setTimeout(tickSnap, 1000 / snapHz(players.length));
+  };
+  clearTimeout(snapTimer);
+  tickSnap();
+}
+
+// If the leader vanished without presence noticing yet, snapshots stop; presence
+// sync (leave event) will re-elect. Expose staleness so the UI can show "reconnecting…".
+export const snapshotAgeMs = () => (lastSnapAt ? performance.now() - lastSnapAt : Infinity);
