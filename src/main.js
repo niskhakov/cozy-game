@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { makeAnimal, animateWalk } from './models.js';
-import { buildWorld, colliders, ISLAND_R } from './world.js';
-import { input, initInput } from './input.js';
-import { createGame } from './game.js';
-import { initFx, updateFx, initAudio } from './fx.js';
+import { makeAnimal, animateWalk } from './scene/models.js';
+import { buildWorld, colliders, ISLAND_R } from './scene/world.js';
+import { initFx, updateFx, initAudio } from './scene/fx.js';
+import { createGame } from './game/game.js';
+import { input, initInput } from './ui/input.js';
+import { ui, updateHud, $ } from './ui/hud.js';
+import '../style.css';
 
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -30,38 +32,6 @@ scene.add(hemi, sun, sun.target);
 
 buildWorld(scene);
 initFx(scene);
-
-// ---------- UI glue ----------
-const $ = (id) => document.getElementById(id);
-let bannerTimer = 0;
-const ui = {
-  banner(text, ms = 2000) {
-    const b = $('banner');
-    b.textContent = text;
-    b.classList.remove('hidden');
-    b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
-    clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => b.classList.add('hidden'), ms);
-  },
-  toast(text) { ui.banner(text, 1100); },
-  upgradesOpen: () => !$('upgrades').classList.contains('hidden'),
-  showUpgrades(pool, pick) {
-    const el = $('upgrades');
-    el.innerHTML = '<div class="title">Level up! Pick one ✨</div>';
-    for (const u of pool) {
-      const b = document.createElement('button');
-      b.innerHTML = `<b>${u.icon}</b>${u.name}`;
-      b.addEventListener('pointerdown', (e) => { e.stopPropagation(); pick(u); });
-      el.appendChild(b);
-    }
-    el.classList.remove('hidden');
-  },
-  hideUpgrades() { $('upgrades').classList.add('hidden'); },
-  gameOver(wave, kills) {
-    $('over-text').textContent = `The raccoons took the whole picnic! You held out until wave ${wave} and bonked ${kills} raccoons.`;
-    $('over').classList.remove('hidden');
-  },
-};
 
 const game = createGame(scene, ui);
 window.game = game; // handy for debugging and for the net layer
@@ -95,21 +65,6 @@ function movePlayer(dt) {
   if (d > ISLAND_R - 0.5) { me.x *= (ISLAND_R - 0.5) / d; me.z *= (ISLAND_R - 0.5) / d; }
 }
 
-// ---------- HUD ----------
-let hudT = 0;
-function updateHud(dt) {
-  hudT -= dt;
-  if (hudT > 0) return;
-  hudT = 0.15;
-  $('hud-picnic').textContent = `🧺 ${game.treatsLeft()}/12`;
-  $('hud-wave').textContent = game.phase === 'break' && game.wave > 0
-    ? `Next wave in ${Math.max(0, Math.ceil(game.phaseEnd - game.time))}`
-    : `Wave ${Math.max(1, game.wave)}`;
-  $('hud-online').textContent = `👥 ${game.players()}`;
-  $('xpfill').style.width = `${(game.xp / game.need) * 100}%`;
-  $('lvl').textContent = `Lv ${game.level} · 🦝 ${game.kills}`;
-}
-
 // ---------- loop ----------
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -140,7 +95,7 @@ function frame() {
   }
   game.update(dt, me);
   updateFx(dt);
-  if (player) updateHud(dt);
+  if (player) updateHud(game, dt);
 
   // warm sunset tint during waves, bright day during breaks
   const dusk = game.phase === 'wave' ? 1 : 0;

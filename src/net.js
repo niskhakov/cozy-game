@@ -25,12 +25,12 @@
 //   net.onInputs((id, input) => { ... });            // leader: other players' inputs
 //   // game over (leader only):  await net.saveRun({ wave, treatsLeft, durationS, defenders })
 
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+import { createClient } from '@supabase/supabase-js';
 
 // Public by design (RLS protects the DB). Override with window.PICNIC_SUPABASE = { url, key }.
 const CONFIG = Object.assign({
-  url: 'https://YOUR-PROJECT.supabase.co',
-  key: 'YOUR-ANON-KEY',
+  url: import.meta.env.VITE_SUPABASE_URL || 'https://YOUR-PROJECT.supabase.co',
+  key: import.meta.env.VITE_SUPABASE_ANON_KEY || 'YOUR-ANON-KEY',
 }, globalThis.PICNIC_SUPABASE || {});
 
 const ONLINE = !CONFIG.url.includes('YOUR-PROJECT');
