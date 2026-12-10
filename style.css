@@ -199,3 +199,14 @@ button, input { font-family: inherit; color: inherit; }
 #screen-board h3 { margin: 0 0 6px; }
 #screen-board ol { text-align: left; margin: 8px 0 0; padding-left: 22px; font-weight: 700; }
 #screen-board li b { float: right; }
+
+/* ---------- desktop controls hint ---------- */
+#desktop-hint {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 20;
+  padding: 8px 16px; border-radius: 999px; background: rgba(255, 252, 240, .92); color: var(--ink2, #5a4632);
+  font-weight: 800; font-size: 14px; white-space: nowrap; pointer-events: none;
+  box-shadow: 0 3px 0 rgba(120, 90, 60, .22); transition: opacity 1s;
+}
+#desktop-hint b { color: var(--ink, #3d2b1f); }
+#desktop-hint.fade { opacity: 0; }
+@media (pointer: coarse) { #desktop-hint { display: none; } }
