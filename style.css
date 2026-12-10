@@ -124,7 +124,7 @@ button, input { font-family: inherit; color: inherit; }
 
 /* ---------- banner & toasts ---------- */
 #banner {
-  position: fixed; top: 26%; left: 50%; transform: translateX(-50%); pointer-events: none; max-width: calc(100% - 32px);
+  position: fixed; top: 26%; left: 50%; transform: translateX(-50%); pointer-events: none; width: max-content; max-width: calc(100% - 32px);
   background: var(--cream); font-family: "Baloo 2", "Nunito", sans-serif; font-weight: 800; font-size: 22px;
   padding: 10px 22px; border-radius: 22px; box-shadow: 0 5px 0 var(--edge), 0 12px 24px rgba(80, 60, 30, .15);
   text-align: center; animation: bannerIn .5s cubic-bezier(.2, 1.6, .4, 1);
@@ -133,7 +133,7 @@ button, input { font-family: inherit; color: inherit; }
 @keyframes bannerIn { from { transform: translateX(-50%) scale(.4) rotate(-4deg); opacity: 0; } }
 @keyframes bannerOut { to { transform: translateX(-50%) scale(.8); opacity: 0; } }
 #toasts {
-  position: fixed; left: 16px; right: 16px; bottom: calc(var(--bot) + 140px); pointer-events: none;
+  position: fixed; left: 16px; right: 16px; top: calc(var(--top) + 112px); pointer-events: none;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
 }
 .toast {
