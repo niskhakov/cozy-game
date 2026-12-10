@@ -1,5 +1,5 @@
 -- Picnic Defenders — Supabase schema
--- Run once in the Supabase SQL Editor (or `supabase db push`).
+-- Applied automatically by .github/workflows/supabase-migrations.yml on push to main.
 --
 -- Realtime (Broadcast + Presence on public channels) needs NO tables or config:
 -- live game state never touches Postgres. Postgres only keeps finished runs.
