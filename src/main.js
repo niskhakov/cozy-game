@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { makeAnimal, animateWalk } from './scene/models.js';
+import { makeAnimal, animateWalk, makeNameTag } from './scene/models.js';
+import { initStart } from './ui/start.js';
 import { buildWorld, colliders, ISLAND_R } from './scene/world.js';
 import { initFx, updateFx, initAudio } from './scene/fx.js';
 import { createGame } from './game/game.js';
@@ -40,9 +41,10 @@ window.game = game; // handy for debugging and for the net layer
 let player = null;
 const me = { x: 0, z: 5, face: Math.PI, moving: 0 };
 
-function spawnPlayer(kind) {
+function spawnPlayer(kind, profile = window.playerProfile || {}) {
   if (player) scene.remove(player.root);
-  player = makeAnimal(kind);
+  player = makeAnimal(kind, { accent: profile.accent || undefined });
+  if (profile.name) player.root.add(makeNameTag(profile.name));
   scene.add(player.root);
 }
 
@@ -113,21 +115,14 @@ function frame() {
 }
 
 // ---------- start / restart ----------
-let kind = 'cat';
-document.querySelectorAll('#pick button').forEach((b) => {
-  b.addEventListener('click', () => {
-    document.querySelectorAll('#pick button').forEach((x) => x.classList.remove('sel'));
-    b.classList.add('sel');
-    kind = b.dataset.kind;
-  });
-});
+const profile = initStart(); // window.playerProfile = { name, kind, accent }
 $('play').addEventListener('click', () => {
   initAudio();
   $('start').classList.add('hidden');
   $('hud').classList.remove('hidden');
   $('xpbar').classList.remove('hidden');
-  spawnPlayer(kind);
-  game.start(kind);
+  spawnPlayer(profile.kind);
+  game.start(profile.kind);
 });
 $('restart').addEventListener('click', () => {
   $('over').classList.add('hidden');

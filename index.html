@@ -5,40 +5,70 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#bfe6ff" />
   <title>Picnic Defenders</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet" />
 </head>
 <body>
   <canvas id="game"></canvas>
 
   <div id="hud" class="hidden">
-    <div class="pill" id="hud-picnic">🧺 12/12</div>
-    <div class="pill" id="hud-wave">Wave 1</div>
-    <div class="pill" id="hud-online">👥 1</div>
+    <div class="hud-row">
+      <div class="hud-me">
+        <div class="hud-name"><span id="hud-avatar">🐱</span><b id="hud-name">Mochi</b><span id="lvl">Lv 1</span></div>
+        <div id="xpbar"><div id="xpfill"></div></div>
+      </div>
+      <div class="hud-right">
+        <div class="pill" id="hud-wave">Wave 1</div>
+        <div class="hud-chips">
+          <div class="pill small" id="hud-kills">🦝 0</div>
+          <div class="pill small" id="hud-online">👥 1</div>
+        </div>
+      </div>
+    </div>
+    <div class="hud-treats"><div id="hud-picnic"></div></div>
   </div>
 
-  <div id="xpbar" class="hidden"><div id="xpfill"></div><span id="lvl">Lv 1</span></div>
   <div id="banner" class="hidden"></div>
+  <div id="toasts"></div>
   <div id="upgrades" class="hidden"></div>
   <div id="over" class="hidden">
-    <div class="card">
-      <h1>Oh no! 🦝</h1>
+    <div class="card over-card">
+      <div class="over-emoji">🦝🧺</div>
+      <h1>Oh no!</h1>
       <p class="sub" id="over-text">The raccoons took the whole picnic.</p>
-      <button id="restart">Try again</button>
+      <div class="over-stats">
+        <div><b id="over-wave">1</b><span>wave reached</span></div>
+        <div><b id="over-kills">0</b><span>raccoons bonked</span></div>
+      </div>
+      <button id="restart" class="big-btn orange">Try again</button>
     </div>
   </div>
 
   <div id="joystick" class="hidden"><div id="stick"></div></div>
 
   <div id="start">
-    <div class="card">
-      <h1>Picnic Defenders</h1>
-      <p class="sub">Raccoons want our picnic! 🦝🧺</p>
+    <div class="card start-card">
+      <h1 class="logo">Picnic <span>Defenders</span></h1>
+      <p class="sub">Raccoons want our picnic! Protect the treats together.</p>
+      <div class="preview">
+        <canvas id="preview"></canvas>
+        <div class="weapon" id="weapon-desc">Throws fast yarn balls</div>
+      </div>
       <div id="pick">
         <button data-kind="cat" class="sel">🐱<span>Cat</span></button>
         <button data-kind="dog">🐶<span>Dog</span></button>
         <button data-kind="frog">🐸<span>Frog</span></button>
         <button data-kind="bunny">🐰<span>Bunny</span></button>
       </div>
-      <button id="play">Play!</button>
+      <div class="row">
+        <label class="name-field">
+          <span>Name</span>
+          <input id="nickname" maxlength="12" autocomplete="off" spellcheck="false" />
+        </label>
+        <div id="accents" aria-label="Scarf color"></div>
+      </div>
+      <button id="play" class="big-btn">Play!</button>
     </div>
   </div>
 
