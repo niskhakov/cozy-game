@@ -1,0 +1,52 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: #bfe6ff;
+  font-family: "Nunito", ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.hidden { display: none !important; }
+
+#hud {
+  position: fixed; top: max(10px, env(safe-area-inset-top)); left: 0; right: 0;
+  display: flex; gap: 8px; justify-content: center; pointer-events: none;
+}
+.pill {
+  background: rgba(255, 252, 240, .92); color: #5b4636; font-weight: 800;
+  padding: 6px 14px; border-radius: 999px; font-size: 15px;
+  box-shadow: 0 3px 0 rgba(120, 90, 60, .25);
+}
+
+#joystick {
+  position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px;
+  border-radius: 50%; background: rgba(255, 255, 255, .25);
+  border: 3px solid rgba(255, 255, 255, .6); pointer-events: none;
+}
+#stick {
+  position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px;
+  border-radius: 50%; background: rgba(255, 252, 240, .95); box-shadow: 0 3px 0 rgba(0,0,0,.15);
+}
+
+#start {
+  position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
+  background: rgba(191, 230, 255, .35); backdrop-filter: blur(2px);
+}
+.card {
+  background: #fffaf0; border-radius: 28px; padding: 24px 20px; width: min(360px, 100%);
+  text-align: center; box-shadow: 0 6px 0 #e7c9a0, 0 20px 40px rgba(80, 60, 30, .2); color: #5b4636;
+}
+.card h1 { margin: 0; font-size: 30px; letter-spacing: -.5px; }
+.card .sub { margin: 6px 0 16px; opacity: .8; }
+#pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
+#pick button {
+  font-size: 30px; border: 0; border-radius: 16px; padding: 10px 0 6px; background: #f3eadb;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer;
+}
+#pick button span { font-size: 12px; font-weight: 800; color: #8a6d55; }
+#pick button.sel { background: #ffd9a8; box-shadow: inset 0 0 0 3px #f4a259; }
+#play {
+  width: 100%; border: 0; border-radius: 18px; padding: 14px; font-size: 20px; font-weight: 900;
+  background: #7cc576; color: white; box-shadow: 0 5px 0 #4f9a4a; cursor: pointer; font-family: inherit;
+}
+#play:active { transform: translateY(3px); box-shadow: 0 2px 0 #4f9a4a; }

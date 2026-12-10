@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#bfe6ff" />
+  <title>Picnic Defenders</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud" class="hidden">
+    <div class="pill" id="hud-picnic">🧺 12/12</div>
+    <div class="pill" id="hud-wave">Wave 1</div>
+    <div class="pill" id="hud-online">👥 1</div>
+  </div>
+
+  <div id="joystick" class="hidden"><div id="stick"></div></div>
+
+  <div id="start">
+    <div class="card">
+      <h1>Picnic Defenders</h1>
+      <p class="sub">Raccoons want our picnic! 🦝🧺</p>
+      <div id="pick">
+        <button data-kind="cat" class="sel">🐱<span>Cat</span></button>
+        <button data-kind="dog">🐶<span>Dog</span></button>
+        <button data-kind="frog">🐸<span>Frog</span></button>
+        <button data-kind="bunny">🐰<span>Bunny</span></button>
+      </div>
+      <button id="play">Play!</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
