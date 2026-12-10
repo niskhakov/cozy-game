@@ -22,6 +22,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#bfe6ff');
 scene.fog = new THREE.Fog('#bfe6ff', 30, 65);
+if (SCREEN) scene.fog = new THREE.Fog('#bfe6ff', 70, 120);
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
 const CAM_OFFSET = new THREE.Vector3(0, 15, 10);
@@ -235,7 +236,7 @@ function frame() {
   sun.color.lerp(dusk ? DUSK : DAY, Math.min(1, dt * 2));
 
   const portrait = innerWidth < innerHeight;
-  if (SCREEN) camera.position.set(0, 42, 30);
+  if (SCREEN) camera.position.set(0, 40, 26);
   else camera.position.copy(camTarget).add(portrait ? CAM_PORTRAIT : CAM_OFFSET);
   camera.lookAt(camTarget.x, 0.8, camTarget.z - (portrait ? 1.5 : 0));
   sun.position.set(camTarget.x + 8, 18, camTarget.z + 6);
