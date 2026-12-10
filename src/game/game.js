@@ -29,6 +29,17 @@ export function createGame(scene, ui) {
     raccoons: [], projs: [], berries: [], orbiters: [], queue: [],
     stats: { ...BASE }, kind: 'cat', level: 1, xp: 0, need: 5, kills: 0, saves: 0,
     pendingUpgrades: 0, fireT: 0, nextId: 1, players: () => 1,
+    // multiplayer: 'solo' | 'leader' (simulates) | 'client' (renders leader snapshots)
+    mode: 'solo', noPlayer: false, myHits: {}, applied: {}, others: new Map(), killsBy: {}, overAt: 0,
+    onGameOver: null,
+  };
+  const q2 = (v) => Math.round(v * 100) / 100;
+  const VCODE = ['cub', 'quick', 'chubby', 'boss'];
+  const TS = ['home', 'ground', 'carried', 'lost', 'returning'];
+  const players = (me) => {
+    const list = G.noPlayer ? [] : [me];
+    for (const o of G.others.values()) list.push(o);
+    return list;
   };
 
   // treats
@@ -93,7 +104,9 @@ export function createGame(scene, ui) {
 
   function gameOver() {
     G.phase = 'over';
+    G.overAt = G.time;
     ui.gameOver(G.wave, G.kills);
+    if (G.onGameOver) G.onGameOver();
   }
 
   G.reset = () => {
@@ -102,25 +115,37 @@ export function createGame(scene, ui) {
     for (const b of G.berries) scene.remove(b.mesh);
     G.raccoons = []; G.projs = []; G.berries = []; G.queue = [];
     G.treats.forEach(setTreatHome);
-    Object.assign(G, { wave: 0, stats: { ...BASE }, level: 1, xp: 0, need: 5, kills: 0, saves: 0, pendingUpgrades: 0 });
-    ui.hideUpgrades();
+    G.applied = {}; G.killsBy = {};
+    resetLocal();
     G.start(G.kind);
   };
+  function resetLocal() {
+    for (const b of G.berries) scene.remove(b.mesh);
+    G.berries = [];
+    Object.assign(G, { stats: { ...BASE }, level: 1, xp: 0, need: 5, kills: 0, saves: 0, pendingUpgrades: 0, myHits: {} });
+    ui.hideUpgrades();
+    document.getElementById('over')?.classList.add('hidden');
+  }
 
   // ---------- raccoons ----------
   function spawn(q) {
     const def = RACCOON[q.variant];
     const a = PATHS[q.path] + q.jitter * 0.25;
-    const { root, mesh } = makeRaccoonBaked(q.variant);
     const x = Math.cos(a) * (ISLAND_R + 1.5), z = Math.sin(a) * (ISLAND_R + 1.5);
+    createRaccoon(G.nextId++, q.variant, x, z, Math.ceil(def.hp * q.hpMul));
+  }
+  function createRaccoon(id, variant, x, z, hp) {
+    const def = RACCOON[variant];
+    const { root, mesh } = makeRaccoonBaked(variant);
     root.position.set(x, 0, z);
     scene.add(root);
-    const hp = Math.ceil(def.hp * q.hpMul);
-    G.raccoons.push({
-      id: G.nextId++, variant: q.variant, root, mesh, x, z, y: 0, hp, maxHp: hp,
+    const rc = {
+      id, variant, root, mesh, x, z, tx: x, tz: z, y: 0, hp, maxHp: hp,
       speed: def.speed * (0.9 + Math.random() * 0.2), radius: def.radius, berries: def.berries,
       state: 'in', target: null, treat: null, kx: 0, kz: 0, vy: 0, hitT: 0, orbCd: 0, bonkT: 0,
-    });
+    };
+    G.raccoons.push(rc);
+    return rc;
   }
 
   function exitPoint(x, z) {
@@ -133,8 +158,16 @@ export function createGame(scene, ui) {
     return { x: Math.cos(best) * (ISLAND_R + 2), z: Math.sin(best) * (ISLAND_R + 2) };
   }
 
-  function damage(rc, dmg, dx, dz) {
+  function damage(rc, dmg, dx, dz, by = null) {
     if (rc.state === 'bonk') return;
+    if (G.mode === 'client') {
+      // the leader decides; we only show feedback and report cumulative damage
+      rc.hitT = 0.1; rc.myHit = true;
+      G.myHits[rc.id] = (G.myHits[rc.id] || 0) + dmg;
+      rc.kx += dx * 1.5; rc.kz += dz * 1.5;
+      sfx.hit();
+      return;
+    }
     rc.hp -= dmg;
     rc.hitT = 0.1;
     const kb = rc.variant === 'boss' ? 0.6 : rc.variant === 'chubby' ? 2 : 4.5;
@@ -143,7 +176,7 @@ export function createGame(scene, ui) {
     // bonked! tumble away with stars, drop the loot
     rc.state = 'bonk';
     rc.vy = 7; rc.kx = dx * 5; rc.kz = dz * 5;
-    G.kills++;
+    if (by == null) G.kills++; else G.killsBy[by] = (G.killsBy[by] || 0) + 1;
     sfx.bonk();
     burst(rc.x, 1.2, rc.z, '#ffd36e', 10, 5);
     burst(rc.x, 1.2, rc.z, '#ffffff', 5, 3);
@@ -169,6 +202,28 @@ export function createGame(scene, ui) {
         const s = Math.max(0, 1 - Math.max(0, rc.bonkT - 0.6) * 2);
         rc.mesh.scale.setScalar(s);
         if (rc.bonkT > 1.1) { scene.remove(rc.root); G.raccoons.splice(i, 1); }
+        continue;
+      }
+      if (G.mode === 'client') {
+        // smooth toward the leader's position
+        const dx = rc.tx - rc.x, dz = rc.tz - rc.z;
+        const k = Math.min(1, dt * 7);
+        rc.x += dx * k + rc.kx * dt; rc.z += dz * k + rc.kz * dt;
+        const damp = Math.exp(-7 * dt);
+        rc.kx *= damp; rc.kz *= damp;
+        rc.root.position.set(rc.x, 0, rc.z);
+        if (dx * dx + dz * dz > 0.002) rc.root.rotation.y = Math.atan2(dx, dz);
+        const ph = G.time * (8 + rc.speed) + rc.id;
+        rc.mesh.position.y = Math.abs(Math.sin(ph)) * 0.15;
+        rc.mesh.rotation.z = Math.sin(ph) * 0.12;
+        rc.hitT -= dt; rc.orbCd -= dt;
+        rc.mesh.material = rc.hitT > 0 ? flashMat : bakedMat;
+        const sq = rc.hitT > 0 ? 0.8 : 1;
+        rc.mesh.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+        if (rc.treat) {
+          const s = rc.root.scale.x;
+          rc.treat.mesh.position.set(rc.x, 2.25 * s + rc.mesh.position.y * s, rc.z);
+        }
         continue;
       }
       let tx, tz;
@@ -232,7 +287,7 @@ export function createGame(scene, ui) {
       if (t.state === 'ground') {
         t.mesh.position.y = 0.09 + Math.abs(Math.sin(G.time * 5)) * 0.25;
         t.mesh.rotation.y += dt * 3;
-        if (Math.hypot(t.x - me.x, t.z - me.z) < 1.1) {
+        if (players(me).some((p) => Math.hypot(t.x - p.x, t.z - p.z) < 1.1)) {
           t.state = 'returning'; t.anim = 0; t.from = { x: t.x, z: t.z };
           G.saves++;
           sfx.save();
@@ -401,16 +456,17 @@ export function createGame(scene, ui) {
   // ---------- main update ----------
   G.update = (dt, me) => {
     G.time += dt;
-    if (G.phase === 'break' && G.time >= G.phaseEnd) {
-      // single-player: we are the leader. Multiplayer: net layer calls G.startWave instead.
-      if (!G.remoteLeader) G.startWave(G.wave + 1, (Math.random() * 1e9) | 0, G.players());
+    const sim = G.mode !== 'client';
+    if (sim && G.phase === 'break' && G.time >= G.phaseEnd) {
+      G.startWave(G.wave + 1, (Math.random() * 1e9) | 0, G.players());
     }
-    if (G.phase === 'wave') {
+    if (sim && G.phase === 'over' && G.mode === 'leader' && G.time > G.overAt + 9) G.reset();
+    if (sim && G.phase === 'wave') {
       const t = G.time - G.waveStart;
       while (G.queue.length && G.queue[0].delay <= t) spawn(G.queue.shift());
       if (!G.queue.length && G.raccoons.length === 0) endWave();
     }
-    if (G.phase !== 'idle' && G.phase !== 'over') {
+    if (!G.noPlayer && G.phase !== 'idle' && G.phase !== 'over') {
       G.fireT -= dt;
       if (G.fireT <= 0) {
         const cd = G.stats.fireCd * (WEAPON[G.kind].cdMul || 1);
@@ -420,8 +476,124 @@ export function createGame(scene, ui) {
     }
     updateRaccoons(dt);
     updateProjs(dt);
-    updateTreats(dt, me);
-    updateBerries(dt, me);
+    if (sim) updateTreats(dt, me); else clientTreats(dt);
+    if (!G.noPlayer) updateBerries(dt, me);
+  };
+
+  // ---------- multiplayer glue ----------
+  G.snapshot = () => ({
+    ph: G.phase, w: G.wave, pe: q2(Math.max(0, G.phaseEnd - G.time)),
+    r: G.raccoons.map((rc) => [rc.id, VCODE.indexOf(rc.variant), q2(rc.x), q2(rc.z), rc.state === 'bonk' ? 2 : rc.treat ? 1 : 0, rc.hp]),
+    t: G.treats.map((t) => [TS.indexOf(t.state), q2(t.x), q2(t.z), t.carrier ? t.carrier.id : 0]),
+  });
+
+  function phaseChanged(old, ph, w) {
+    if (ph === 'wave' && (old !== 'wave' || w !== G.wave)) {
+      sfx.wave();
+      ui.banner(w % 5 === 0 ? `Wave ${w} — BOSS RACCOON! 👑` : `Wave ${w} — raccoons incoming! 🦝`, 2200);
+    } else if (ph === 'break' && old === 'wave') ui.banner(`Wave ${G.wave} cleared! 🌸 Short break…`, 2500);
+    else if (ph === 'over' && old !== 'over') ui.gameOver(w, G.kills);
+    if (old === 'over' && ph !== 'over') resetLocal();
+  }
+
+  function bonkVisual(rc) {
+    rc.state = 'bonk';
+    rc.vy = 7;
+    const d = Math.hypot(rc.x, rc.z) || 1;
+    rc.kx = (rc.x / d) * 4; rc.kz = (rc.z / d) * 4;
+    if (rc.myHit) G.kills++;
+    sfx.bonk();
+    burst(rc.x, 1.2, rc.z, '#ffd36e', 10, 5);
+    burst(rc.x, 1.2, rc.z, '#ffffff', 5, 3);
+    for (let i = 0; i < rc.berries; i++) dropBerry(rc.x, rc.z);
+    rc.treat = null;
+  }
+
+  G.applySnapshot = (s) => {
+    if (G.mode !== 'client' || !s) return;
+    if (s.ph !== G.phase || s.w !== G.wave) phaseChanged(G.phase, s.ph, s.w);
+    G.phase = s.ph; G.wave = s.w; G.phaseEnd = G.time + s.pe;
+    const byId = new Map(G.raccoons.map((rc) => [rc.id, rc]));
+    const seen = new Set();
+    for (const [id, v, x, z, st, hp] of s.r) {
+      seen.add(id);
+      let rc = byId.get(id);
+      if (!rc) {
+        if (st === 2) continue;
+        rc = createRaccoon(id, VCODE[v], x, z, hp);
+        byId.set(id, rc);
+      }
+      if (rc.state === 'bonk') continue;
+      rc.tx = x; rc.tz = z; rc.hp = hp;
+      if (st === 2) bonkVisual(rc); else rc.state = st ? 'out' : 'in';
+      rc.treat = null;
+    }
+    for (let i = G.raccoons.length - 1; i >= 0; i--) {
+      const rc = G.raccoons[i];
+      if (!seen.has(rc.id) && rc.state !== 'bonk') { scene.remove(rc.root); G.raccoons.splice(i, 1); }
+    }
+    s.t.forEach(([st, x, z, cid], i) => {
+      const t = G.treats[i];
+      const ns = TS[st];
+      if (ns === 'lost' && t.state !== 'lost' && t.state !== 'home') ui.toast('🦝 A treat was carried away!');
+      t.state = ns; t.x = x; t.z = z; t.carrier = null;
+      t.mesh.visible = ns !== 'lost';
+      if (ns === 'carried') {
+        const rc = byId.get(cid);
+        if (rc && rc.state !== 'bonk') { rc.treat = t; t.carrier = rc; }
+      } else if (ns === 'home') {
+        t.mesh.position.set(t.home.x, 0.09, t.home.z);
+        t.mesh.rotation.set(0, 0, 0);
+      }
+    });
+    for (const id of Object.keys(G.myHits)) if (!seen.has(+id)) delete G.myHits[id];
+  };
+
+  function clientTreats(dt) {
+    for (const t of G.treats) {
+      if (t.state === 'ground') {
+        t.mesh.position.set(t.x, 0.09 + Math.abs(Math.sin(G.time * 5)) * 0.25, t.z);
+        t.mesh.rotation.y += dt * 3;
+      } else if (t.state === 'returning') {
+        const p = t.mesh.position;
+        p.x += (t.x - p.x) * Math.min(1, dt * 8);
+        p.z += (t.z - p.z) * Math.min(1, dt * 8);
+        p.y = 1.5;
+      }
+    }
+  }
+
+  // leader: apply another player's cumulative damage report
+  G.applyRemoteHits = (pid, totals) => {
+    if (G.mode === 'client' || !totals) return;
+    const applied = G.applied[pid] || (G.applied[pid] = {});
+    const o = G.others.get(pid);
+    for (const id of Object.keys(totals)) {
+      const d = totals[id] - (applied[id] || 0);
+      if (d <= 0) continue;
+      applied[id] = totals[id];
+      const rc = G.raccoons.find((r) => r.id === +id);
+      if (!rc) continue;
+      let dx = 0, dz = 1;
+      if (o) { const l = Math.hypot(rc.x - o.x, rc.z - o.z) || 1; dx = (rc.x - o.x) / l; dz = (rc.z - o.z) / l; }
+      damage(rc, d, dx, dz, pid);
+    }
+  };
+
+  // a client became the leader: turn rendered raccoons into simulated ones
+  G.becomeLeader = () => {
+    G.mode = 'leader';
+    G.queue = [];
+    for (const rc of G.raccoons) {
+      rc.x = rc.tx; rc.z = rc.tz; rc.target = null;
+      if (rc.state === 'out') rc.exit = exitPoint(rc.x, rc.z);
+      rc.maxHp = rc.maxHp || rc.hp;
+    }
+    for (const t of G.treats) {
+      if (t.state === 'returning') setTreatHome(t);
+      if (t.state === 'carried' && !t.carrier) { t.state = 'ground'; }
+    }
+    if (G.phase === 'over') G.overAt = G.time;
   };
 
   return G;

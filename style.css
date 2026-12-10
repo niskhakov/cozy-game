@@ -186,3 +186,16 @@ button, input { font-family: inherit; color: inherit; }
   .card .sub { display: none; }
   .preview { height: 150px; }
 }
+
+/* projector screen (/?screen) */
+#screen-board { position: fixed; top: 16px; right: 16px; display: flex; flex-direction: column; gap: 12px; width: 260px; }
+#screen-board .qr, #screen-board .board {
+  background: #fffaf0; border-radius: 22px; padding: 14px; color: #5b4636; text-align: center;
+  box-shadow: 0 5px 0 #e7c9a0, 0 14px 30px rgba(80, 60, 30, .2);
+}
+#screen-board .qr canvas { width: 220px !important; height: 220px !important; border-radius: 12px; }
+#screen-board .qr b { display: block; font-size: 22px; margin-top: 6px; }
+#screen-board .qr small { opacity: .7; word-break: break-all; }
+#screen-board h3 { margin: 0 0 6px; }
+#screen-board ol { text-align: left; margin: 8px 0 0; padding-left: 22px; font-weight: 700; }
+#screen-board li b { float: right; }

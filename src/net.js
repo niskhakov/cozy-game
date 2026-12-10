@@ -127,6 +127,8 @@ export async function connect({ screen = false, animal = 'cat', nickname = '' } 
     setTimeout(finish, 5000);
   });
 
+  // the very first leader never goes through a leader *change*, so subscribe here too
+  if (isLeader() && inputCh.state !== 'joined' && inputCh.state !== 'joining') inputCh.subscribe();
   startTimers();
   return { online: true, leader: isLeader() };
 }
